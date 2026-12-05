@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Tide</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#000;touch-action:none;-webkit-user-select:none;user-select:none}
+  canvas{display:block;width:100vw;height:100vh}
+  .hud{position:fixed;top:max(14px,env(safe-area-inset-top));right:14px;display:flex;gap:8px}
+  .hud button{width:44px;height:44px;border-radius:22px;border:0;font-size:20px;background:rgba(255,255,255,.28);
+    -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);color:#fff}
+  #start{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;
+    background:rgba(0,20,40,.45);color:#fff;font:600 22px/1.3 -apple-system,system-ui,sans-serif;text-align:center}
+  #start small{font-weight:400;font-size:15px;opacity:.85;max-width:260px}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="hud">
+  <button id="sound" aria-label="Toggle sound">🔊</button>
+  <button id="mode" aria-label="Toggle day and night">🌙</button>
+</div>
+<div id="start" role="button" tabindex="0">Tap to start<small>Lay the phone flat, then tilt it to pull the tide in or out. On a computer, drag or use the arrow keys.</small></div>
+<script src="shader.js?v=15"></script>
+<script src="main.js?v=15"></script>
+</body>
+</html>
