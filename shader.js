@@ -121,13 +121,22 @@ vec4 bil(sampler2D t, vec2 uv) {
   return mix(mix(texelFetch(t, wr(i), 0), texelFetch(t, wr(i + ivec2(1, 0)), 0), f.x),
              mix(texelFetch(t, wr(i + ivec2(0, 1)), 0), texelFetch(t, wr(i + ivec2(1, 1)), 0), f.x), f.y);
 }
+// Cubic B-spline: contours of the coarse wet/dry field come out round instead of stair-stepped.
+vec4 bsp(sampler2D t, vec2 uv) {
+  vec2 c = uv * uN - .5, f = fract(c); ivec2 i = ivec2(floor(c));
+  vec2 f2 = f * f, f3 = f2 * f;
+  vec2 w[4] = vec2[4]((1. - f) * (1. - f) * (1. - f) / 6., (3. * f3 - 6. * f2 + 4.) / 6., (-3. * f3 + 3. * f2 + 3. * f + 1.) / 6., f3 / 6.);
+  vec4 r = vec4(0);
+  for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) r += texelFetch(t, wr(i + ivec2(x - 1, y - 1)), 0) * w[x].x * w[y].y;
+  return r;
+}
 float surf(vec2 uv) { return bil(uState, uv).r + texture(uBed, uv).r; }
 
 void main() {
   vec2 p = vec2(gl_FragCoord.x, uSize.y * uDpr - gl_FragCoord.y) / uDpr;
   vec2 uv = p / uSize, tx = 1. / uN;
-  vec4 s = bil(uState, uv);
-  float d = max(0., s.r + (fbm(p * .045) - .5) * .05), dry = bil(uState, uv + (vec2(fbm(p * .07), fbm(p * .07 + 3.)) - .5) * tx * 2.5).b, pxm = uSize.x / (uN.x * uL);
+  vec4 s = bsp(uState, uv);
+  float d = max(0., s.r + (fbm(p * .045) - .5) * .05), dry = bsp(uState, uv + (vec2(fbm(p * .07), fbm(p * .07 + 3.)) - .5) * tx * 1.5).b, pxm = uSize.x / (uN.x * uL);
   vec2 grad = vec2(surf(uv + vec2(tx.x, 0)) - surf(uv - vec2(tx.x, 0)), surf(uv + vec2(0, tx.y)) - surf(uv - vec2(0, tx.y))) / (2. * uL);
   vec4 f = bil(uFlux, uv);
   vec2 vel = d > .03 ? clamp(vec2(f.y - f.x, f.w - f.z) / (uL * d), -3., 3.) : vec2(0);
