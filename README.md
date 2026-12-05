@@ -3,33 +3,32 @@
 A top-down beach you control by tilting your phone. Flat: about 2/3 sea, 1/3 sand, gentle waves. Tilt the top edge down and the tide goes out; tilt it up and the tide floods in. Left/right tilt slants the shoreline. The harder you tilt, the bigger and more frequent the waves.
 
 - **Day**: clear blue water, white foam, sun glints.
-- **Night**: bioluminescent "blue tears" — wave crests and the swash line glow cyan, and sparks stay glowing on the wet sand after the water drains.
+- **Night**: bioluminescent "blue tears": water that was just churned up by breaking or fast swash glows cyan for about half a second, with sparks in it.
 
-Sound is synthesized live (Web Audio): a brown-noise rumble for distant surf plus a filtered white-noise wash that follows each wave's run-up and backwash.
+Sound is synthesized live (Web Audio): a brown-noise rumble for distant surf plus a filtered white-noise wash timed to each wave's arrival.
 
 ## Run
 
-Plain files, no build. Serve the folder over HTTP, e.g. `python3 -m http.server 8766 --directory tide`. Needs WebGL2.
+Plain files, no build. Serve the folder over HTTP, e.g. `python3 -m http.server 8766 --directory tide`. Needs WebGL2 with float render targets (`EXT_color_buffer_float`).
 
 Phone tilt needs HTTPS (iOS asks for motion permission on the first tap). On a computer, drag or use the arrow keys (space resets). Add `?night` to start in night mode.
 
 ## How it works
 
-- The shoreline is the mean level (2/3 of the screen, moved by forward/back tilt) plus a swash curve per wave: fast run-up, slow drain, slight backwash overshoot. Tilt is smoothed so the water has some inertia.
-- The run-up starts at exactly the speed the incoming bore arrives with (crest spacing = 6 × run-up height, run-up curve s = 1.5u − 0.5u³), so the broken wave visibly travels in from the surf zone and carries on up the sand instead of a push appearing in the shallows.
-- Wave period is 7 s flat and shortens to ~2.5 s at full tilt; run-up height grows with tilt.
-- Wet sand remembers the highest run-up per column and dries slowly.
-- `main.js` runs the simulation and uploads the shoreline and wet-sand line per 6 px column as a small float texture; `shader.js` draws everything in one fragment shader:
-  - Water colour from depth via per-channel absorption (red fades first). Depth grows non-linearly from the waterline, so the thin swash sheet is nearly clear and only deeper water turns turquoise, then azure.
-  - The sand bed is refracted by small surface ripples (the big swell slope is damped so the bed does not smear) and lit by caustics that are strongest at mid depth.
-  - Sun glints come from a low sun, so only steep ripple faces catch it; Fresnel adds sky reflection.
-  - Foam has a life cycle. Its age is computed from the wave timing: swash foam dates from when the run-up reached that point, surf-zone foam from when the last breaker passed. Fresh foam is dense; as it ages, a domain-warped Voronoi lace thins out and breaks into patches. Foam moves with the run-up and is stretched into streaks by the backwash; thin residue is left on the sand and drains away. Under fresh foam the water is lightened by bubbles.
-  - Night: foam emits cyan light that decays within about half a second, so the glow sits on the leading edge and breaking crests; small round sparks linger just behind the receding water.
+The waves are a real-time shallow-water simulation on the GPU, so they travel in from offshore, slow down and steepen in the shallows, break, run up the sand and drain back.
+
+- **Grid**: 96 columns of 0.3 m cells across the screen, rows down to the beach; x wraps. The seabed has a sandbar, a steeper beach face and small cusps (`bedHeight` in `shader.js`).
+- **Water** (`FLUX` and `DEPTH` passes): virtual-pipe method. Each cell keeps an outflow to its four neighbours, accelerated by the surface height difference and limited so a cell never gives away more water than it holds; this is what makes wet/dry run-up stable. Bottom friction and depth-limited breaking (crest above the mean > ~0.3 × depth) take energy out of the wave.
+- **Wave maker**: the top 12 rows are relaxed toward two swells of slightly different period, so waves come in sets.
+- **Tilt**: forward/back raises or lowers the sea level and adds a body force that piles water up the beach or pulls it out; sideways drives an along-shore current. More tilt also means bigger, shorter-period swells.
+- **Foam**: lives in the simulation state. Breaking and fast swash create it, the flow carries it (semi-Lagrangian advection) and it decays, faster once stranded on dry sand. The renderer draws it as a domain-warped Voronoi lace moved by the local water velocity (two flow-map phases cross-faded so the pattern never stretches).
+- **Rendering** (`VIEW`): per-channel depth absorption (red fades first) so the swash sheet is clear and deep water azure; the refracted sand bed with caustics; Fresnel sky reflection and a low-sun highlight. Wet sand darkens and dries over ~10 s based on time since each cell was last wet.
+- State textures are RGBA32F because half floats cannot hold the tiny per-step depth changes at 3 m depth; 32-bit floats are not filterable on many phones, so the shaders interpolate by hand.
 
 ## References
 
 Ideas only, no code copied:
+- Mei, Decaudin, Hu, *Fast Hydraulic Erosion Simulation and Visualization on GPU* (2007): the virtual-pipe shallow-water scheme used for the water.
+- Vlachos, *Water Flow in Portal 2* (SIGGRAPH 2010): two-phase flow-map cross-fade used to move the foam texture.
 - [Crest ocean docs](https://crest.readthedocs.io/en/4.20/user/water-appearance.html): per-channel depth fog as the main shallow-water control; foam that is generated at breakers and in shallows, then fades over time.
 - [Godot Foam Edge Water Shader](https://godotshaders.com/shader/foam-edge-water-shader/) (MIT): exponential transmittance so shallow water is see-through.
-- [Max's Technical Art Blog, ocean waves shader](https://bitreal.github.io/Technical-Art-Blog/2026/03/04/ocean_waves_shader.html): split each wave's foam into front, tail and rollback.
-- [Babylon.js forum: realistic surf on a beach](https://forum.babylonjs.com/t/suggestions-for-creating-realistic-surf-and-waves-crashing-on-a-beach/58664): drive the wave, receding foam and wet sand from the same timing, and give the backwash streaks of its own.

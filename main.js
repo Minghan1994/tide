@@ -1,45 +1,24 @@
 const cv = document.getElementById('c');
-const render = createRenderer(cv);
-if (!render) document.body.insertAdjacentHTML('beforeend', '<p style="position:fixed;top:40%;width:100%;text-align:center;color:#fff">This needs WebGL2.</p>');
-const COL = 6;
+let tide = null;
+try { tide = createTide(cv); } catch (e) { console.error(e); }
+if (!tide) document.body.insertAdjacentHTML('beforeend', '<p style="position:fixed;top:40%;width:100%;text-align:center;color:#fff">This needs WebGL2 with float render targets.</p>');
 
-const S = { night: false, nightMix: 0, sound: true, tx: 0, ty: 0, phase: 0, waveAmp: 1, prevR: 0, t: 0, lobes: null, prevLobes: null };
+const S = { night: false, nightMix: 0, sound: true, tx: 0, ty: 0, t: 0, ph1: 0, ph2: 0, omega: 1 };
 const tilt = { x: 0, y: 0 };
-let W, H, dpr, cols, edgeData;
+const G = 9.81;
+let W, H, dpr, info = null;
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-
-// Run-up starts at the incoming bore's speed and decelerates to a stop (s = 1.5u - 0.5u^3, s'(0) = 1.5),
-// then drains slowly and overshoots below the mean as backwash.
-function swash(p) {
-  if (p < 0.3) { const u = p / 0.3; return -0.2 + 1.2 * (1.5 * u - 0.5 * u ** 3); }
-  return 0.4 + 0.6 * Math.cos(((p - 0.3) / 0.7) * Math.PI);
-}
-console.assert(Math.abs(swash(0) - swash(0.9999)) < 0.01 && Math.abs(swash(0.3) - 1) < 1e-9, 'swash continuity');
 
 function resize() {
   dpr = Math.min(devicePixelRatio || 1, 1.5);
   W = innerWidth; H = innerHeight;
   cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
-  cols = Math.ceil(W / COL) + 2;
-  edgeData = new Float32Array(cols * 4);
-  for (let i = 0; i < cols; i++) edgeData[i * 4 + 1] = H * 2 / 3;
+  if (tide) info = tide.build(W, H);
 }
 
-// Each wave gets its own fixed, irregular edge: relative reach (big lobes) and fine scallops in px.
-const hash1 = (i, s) => { const v = Math.sin(i * 127.1 + s * 311.7) * 43758.5453; return v - Math.floor(v); };
-function vnoise(x, s) {
-  const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f);
-  return hash1(i, s) * (1 - u) + hash1(i + 1, s) * u;
-}
-function newLobes() { return Math.random() * 1000; }
-function edgeShape(seed, x) {
-  const reach = 1 + (vnoise(x / 190, seed) - 0.5) * 0.5 + (vnoise(x / 75, seed + 1) - 0.5) * 0.22;
-  const fine = (vnoise(x / 26, seed + 2) - 0.5) * 7 + (vnoise(x / 9, seed + 3) - 0.5) * 2.5;
-  return [reach, fine];
-}
-S.lobes = S.prevLobes = newLobes();
-
+// Tilt drives the physics: forward/back sets the tide and a body force that piles water up the beach or
+// pulls it out; sideways pushes an along-shore current; the overall tilt makes the swell bigger and shorter.
 function step(dt) {
   S.t += dt;
   const k = Math.min(1, dt * 1.2);
@@ -47,34 +26,22 @@ function step(dt) {
   S.ty += (tilt.y - S.ty) * k;
   S.nightMix += ((S.night ? 1 : 0) - S.nightMix) * Math.min(1, dt * 3);
   const mag = Math.min(1, Math.hypot(S.tx, S.ty));
-  const period = 7 / (1 + 1.8 * mag);
-  S.phase += dt / period;
-  if (S.phase >= 1) { S.phase -= 1; S.waveAmp = 0.75 + Math.random() * 0.5; S.prevLobes = S.lobes; S.lobes = newLobes(); }
-
-  const shore = clamp(H * 2 / 3 + S.ty * H * 0.24, H * 0.22, H * 0.95);
-  const A = H * (0.035 + 0.1 * mag) * S.waveAmp;
-  const r = A * swash(S.phase);
-  const dr = (r - S.prevR) / Math.max(dt, 1e-3);
-  S.prevR = r;
-  const blend = clamp(S.phase / 0.12, 0, 1);
-  for (let i = 0; i < cols; i++) {
-    const x = i * COL;
-    const [ra, fa] = edgeShape(S.prevLobes, x), [rb, fb] = edgeShape(S.lobes, x);
-    const reach = Math.max(0.4, ra + (rb - ra) * blend), fine = fa + (fb - fa) * blend;
-    const e = shore + r * reach + S.tx * (x - W / 2) * 0.4 + fine * (0.6 + Math.max(0, r) * 0.012);
-    edgeData[i * 4] = e;
-    edgeData[i * 4 + 1] = Math.max(e, edgeData[i * 4 + 1] - H * 0.012 * dt);
-    edgeData[i * 4 + 2] = reach;
-  }
-  return { shore, A, r, mag, period, surge: clamp(dr / (A * 4 + 1), 0, 1), spacing: 6 * H * (0.035 + 0.1 * mag) };
+  const period = 8 - 4.5 * mag;
+  S.omega = (Math.PI * 2) / period;
+  S.ph1 += S.omega * dt;
+  S.ph2 += S.omega * 1.12 * dt;
+  const c0 = Math.sqrt(G * info.offshoreDepth), kx = (Math.PI * 2 * 2) / info.width, k2 = (S.omega * 1.12) / c0;
+  const u = {
+    sea: S.ty * 0.25, ax: S.tx * 0.12, ay: S.ty * 0.12, amp: 0.28 + 0.35 * mag,
+    ph1: S.ph1, ph2: S.ph2, k1: S.omega / c0, k2: Math.sqrt(Math.max(0, k2 * k2 - kx * kx)), kx,
+  };
+  const n = 3;
+  for (let i = 0; i < n; i++) tide.step(dt / n, u);
+  return { mag, amp: u.amp };
 }
 
-function draw(st) {
-  if (!render) return;
-  render({
-    W, H, uDpr: dpr, uT: S.t, uShore: st.shore, uA: st.A, uSurge: st.surge, uPhase: S.phase,
-    uSpacing: st.spacing, uTx: S.tx, uMag: st.mag, uNight: S.nightMix, uCol: COL, uR: st.r, uPeriod: st.period,
-  }, edgeData, cols);
+function draw() {
+  tide.render({ W, H, dpr, t: S.t, night: S.nightMix });
 }
 
 // Audio: brown-noise rumble for distant surf, filtered white-noise wash that follows the swash.
@@ -102,13 +69,18 @@ function initAudio() {
   };
   audio = { ac, master, rumble: chain(true, 'lowpass', 400), wash: chain(false, 'lowpass', 800) };
 }
+// shortcut: the wash follows the wave maker delayed by the shallow-water travel time, not the simulated shore
+// (reading the GPU state back would stall phones); upgrade if the sound drifts from what you see.
 function sound(st) {
   if (!audio) return;
-  const { ac, master, rumble, wash } = audio, now = ac.currentTime, p = S.phase;
+  const { ac, master, rumble, wash } = audio, now = ac.currentTime;
   master.gain.setTargetAtTime(S.sound ? 1 : 0, now, 0.1);
   rumble.g.gain.setTargetAtTime(0.25 + 0.45 * st.mag, now, 0.3);
-  const env = (p < 0.3 ? Math.sin((p / 0.3) * Math.PI / 2) : 1 - (p - 0.3) / 0.7) ** 1.6;
-  const loud = (0.25 + 0.75 * st.mag) * S.waveAmp;
+  const lag = S.omega * info.travel;
+  const sets = Math.max(0, Math.cos(S.ph1 - lag) + 0.45 * Math.cos(S.ph2 - lag * 1.12)) / 1.45;
+  const env = sets ** 2.2;
+  const p = (((S.ph1 - lag) / (Math.PI * 2)) % 1 + 1) % 1;
+  const loud = 0.25 + 0.75 * st.mag;
   wash.g.gain.setTargetAtTime(env * loud * 0.32, now, 0.06);
   wash.f.frequency.setTargetAtTime(p < 0.3 ? 700 + 3500 * env : 1800 + 1500 * env, now, 0.08);
 }
@@ -153,11 +125,12 @@ resize();
 
 let last = performance.now();
 function frame(now) {
-  const dt = clamp((now - last) / 1000, 0, 0.05); last = now;
+  const dt = clamp((now - last) / 1000, 0, 1 / 30); last = now;
+  if (!tide) return;
   const st = step(dt);
-  draw(st);
+  draw();
   sound(st);
-  window.__tide = { S, tilt };
+  window.__tide = { S, tilt, tide };
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
