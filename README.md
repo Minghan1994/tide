@@ -21,13 +21,14 @@ The waves are a real-time shallow-water simulation on the GPU, so they travel in
 - **Water** (`FLUX` and `DEPTH` passes): virtual-pipe method. Each cell keeps an outflow to its four neighbours, accelerated by the surface height difference and limited so a cell never gives away more water than it holds; this is what makes wet/dry run-up stable. Bottom friction and depth-limited breaking (crest above the mean > ~0.3 × depth) take energy out of the wave.
 - **Wave maker**: the top 12 rows are relaxed toward two swells of slightly different period, so waves come in sets.
 - **Tilt**: forward/back raises or lowers the sea level and adds a body force that piles water up the beach or pulls it out; sideways drives an along-shore current. More tilt also means bigger, shorter-period swells.
-- **Foam**: lives in the simulation state. Breaking and fast swash create it, the flow carries it (semi-Lagrangian advection) and it decays, faster once stranded on dry sand. Offshore it is drawn as a streaky whitecap riding the wave front; only in very shallow water does it become a domain-warped Voronoi lace moved by the local water velocity (two flow-map phases cross-faded so the pattern never stretches).
-- **Rendering** (`VIEW`): per-channel depth absorption (red fades first) so the swash sheet is clear and deep water azure; the refracted sand bed with caustics; Fresnel sky reflection and a low-sun highlight. Wet sand darkens and dries over ~10 s based on time since each cell was last wet.
+- **Foam**: lives in the simulation state. Breaking and fast swash create it, the flow carries it (semi-Lagrangian advection) and it decays, faster once stranded on dry sand. It is drawn as a thin bright line on freshly breaking crests, followed by a domain-warped Voronoi lace stretched into cross-shore streaks moved by the local water velocity (two flow-map phases cross-faded so the pattern never stretches).
+- **Rendering** (`VIEW`): per-channel depth absorption so offshore water is opaque teal and the swash sheet clear, scattering that turns sandy-green in the surf; caustics only in the thin swash; Fresnel sky reflection and a low-sun highlight. Wet sand darkens and dries over ~10 s based on time since each cell was last wet.
 - State textures are RGBA32F because half floats cannot hold the tiny per-step depth changes at 3 m depth; 32-bit floats are not filterable on many phones, so the shaders interpolate by hand.
 
 ## References
 
 Ideas only, no code copied:
+- [Aerial drone footage of a sand beach (YouTube)](https://www.youtube.com/watch?v=-U5_GOl4Uhc): visual target for the opaque teal water, sandy turbidity in the surf, the wide two-band surf zone, foam residue drawn into cross-shore streaks and the tan sand.
 - Mei, Decaudin, Hu, *Fast Hydraulic Erosion Simulation and Visualization on GPU* (2007): the virtual-pipe shallow-water scheme used for the water.
 - Vlachos, *Water Flow in Portal 2* (SIGGRAPH 2010): two-phase flow-map cross-fade used to move the foam texture.
 - [Crest ocean docs](https://crest.readthedocs.io/en/4.20/user/water-appearance.html): per-channel depth fog as the main shallow-water control; foam that is generated at breakers and in shallows, then fades over time.

@@ -93,7 +93,7 @@ vec3 sand(vec2 p) {
   float n = fbm(p * .005), m = fbm(p * .03 + 5.);
   float rip = sin(p.y * .12 + p.x * .02 + fbm(p * .007) * 8.);
   float g = hash(floor(p * uDpr * .8));
-  vec3 c = mix(vec3(.9, .79, .62), vec3(.98, .91, .77), n * .6 + m * .4);
+  vec3 c = mix(vec3(.78, .66, .5), vec3(.86, .76, .61), n * .6 + m * .4);
   c *= .97 + .03 * rip * smoothstep(.3, .7, m);
   c *= .96 + .07 * g;
   return c * mix(vec3(1), vec3(.16, .18, .26), uNight);
@@ -139,7 +139,7 @@ void main() {
   vec2 p = vec2(gl_FragCoord.x, uSize.y * uDpr - gl_FragCoord.y) / uDpr;
   vec2 uv = p / uSize, tx = 1. / uN;
   vec4 s = bsp(uState, uv);
-  float d = max(0., s.r + (fbm(p * .045) - .5) * .05), dry = bsp(uState, uv + (vec2(fbm(p * .07), fbm(p * .07 + 3.)) - .5) * tx * 1.5).b, pxm = uSize.x / (uN.x * uL);
+  float d = max(0., s.r - fbm(p * .045) * .03), dry = bsp(uState, uv + (vec2(fbm(p * .07), fbm(p * .07 + 3.)) - .5) * tx * 1.5).b, pxm = uSize.x / (uN.x * uL);
   vec2 grad = vec2(surf(uv + vec2(tx.x, 0)) - surf(uv - vec2(tx.x, 0)), surf(uv + vec2(0, tx.y)) - surf(uv - vec2(0, tx.y))) / (2. * uL);
   vec4 f = bil(uFlux, uv);
   vec2 vel = d > .03 ? clamp(vec2(f.y - f.x, f.w - f.z) / (uL * d), -3., 3.) : vec2(0);
@@ -159,14 +159,16 @@ void main() {
   }
   vec2 slope = grad * 5. + rg * smoothstep(0., .25, d);
   vec3 N = normalize(vec3(-slope, 1.));
-  float depth = d * 2.2;
+  float depth = d * 4.;
   vec2 off = -slope * min(d * pxm * 1.5, 120.) * .4;
   vec3 bed = sand(p + off) * .6;
-  bed *= 1. + caustic((p + off) * .025) * 1.1 * smoothstep(.05, .5, depth) * exp(-depth * .35) * (1. - uNight * .85);
-  vec3 T = exp(-vec3(.45, .2, .075) * depth);
-  vec3 water = bed * T + mix(vec3(0., .3, .7), vec3(0., .012, .035), uNight) * (1. - T);
+  bed *= 1. + caustic((p + off) * .025) * .5 * smoothstep(.02, .08, d) * smoothstep(.4, .1, d) * (1. - uNight * .85);
+  vec3 T = exp(-vec3(.6, .3, .22) * depth);
+  float turb = smoothstep(1.4, .3, d) * .55 + clamp(s.g, 0., 1.) * .25;
+  vec3 scat = mix(mix(vec3(.03, .19, .21), vec3(.2, .25, .19), turb), vec3(0., .012, .035), uNight);
+  vec3 water = bed * T + scat * (1. - T);
   float F = .02 + .98 * pow(1. - N.z, 5.);
-  water = mix(water, sky, F) * (1. + clamp(grad.y * 4., -.2, .2));
+  water = mix(water, sky * .8, F) * (1. + clamp(grad.y * 9., -.3, .3) + (fbm(p * .006 + uT * .02) - .5) * .25);
   vec3 Hv = normalize(normalize(vec3(-.35, -.65, .68)) + vec3(0, 0, 1));
   water += mix(vec3(1., .96, .88), vec3(.6, .7, .9) * .3, uNight) * pow(max(dot(N, Hv), 0.), 500.) * 1.2 * smoothstep(.05, .5, d);
   col = mix(col, water, wm);
@@ -175,14 +177,12 @@ void main() {
   float cov = clamp(s.g, 0., 1.), w = mix(.04, .62, cov * (.4 + .6 * cov));
   float ph = fract(uT / 1.4);
   vec2 m = vel * pxm * 1.4;
-  float lc = mix(lace(p - m * (ph - .5), w), lace(p + 37. - m * (fract(ph + .5) - .5), w), abs(2. * ph - 1.));
-  // Lace only where the water is very shallow; farther out, foam is a streaky whitecap riding the crest.
-  float shallow = smoothstep(.45, .12, d);
-  vec2 sq = p * vec2(.03, .14) + vec2(fbm(p * .02) * 3., uT * .25);
-  float cap = smoothstep(.5, 1.05, s.a * s.a * .3 + cov * .12 + (fbm(sq) - .5) * .8) * (1. - shallow) * wm;
-  cap *= .45 + .55 * smoothstep(.3, .7, fbm(p * vec2(.09, .3) + 11.));
-  float foam = max(lc * smoothstep(.03, .15, cov) * max(wm, .6) * mix(.12, 1., shallow), cap);
-  lc = max(lc * shallow, cap);
+  vec2 st = vec2(1., .5);
+  float lc = mix(lace((p - m * (ph - .5)) * st, w), lace((p + 37. - m * (fract(ph + .5) - .5)) * st, w), abs(2. * ph - 1.));
+  float crest = smoothstep(.9, 1.8, s.a + (fbm(p * vec2(.05, .2)) - .5) * .8) * smoothstep(.1, .3, d) * .85;
+  float edge = smoothstep(.003, .01, d) * smoothstep(.035, .012, d) * .7;
+  float foam = max(max(lc * smoothstep(.03, .2, cov) * max(wm, .6), crest), edge);
+  lc = foam;
   vec3 foamCol = mix(mix(vec3(.78, .85, .88), vec3(1.), lc * (.75 + .25 * fbm(p * .08))), vec3(.03, .05, .08), uNight);
   col = mix(col, foamCol, pow(foam, .8) * .95);
   float speck = smoothstep(.6, .9, noise(p * .4 + uT * .4)) * smoothstep(.5, .8, noise(p * .09 - uT * .2));
@@ -266,7 +266,7 @@ function createTide(canvas) {
   // Beach profile: offshore slope with a sandbar, steeper beach face, gentle along-shore variation that wraps in x.
   function bedHeight(i, j, nx, ny) {
     const x = i * L, y = j * L, wm = nx * L, s = ny * L * 0.64 - y, tau = Math.PI * 2;
-    let b = s > 0 ? -Math.min(2.8, 0.07 * s) + 0.35 * Math.exp(-(((s - 15) / 4) ** 2)) : -s * 0.085;
+    let b = s > 0 ? -Math.min(2.8, 0.07 * s) + 0.6 * Math.exp(-(((s - 16) / 5) ** 2)) : -s * 0.085;
     b += 0.06 * Math.sin(tau * 2 * x / wm + y * 0.11) + 0.04 * Math.sin(tau * 5 * x / wm - y * 0.23 + 1.3);
     b += 0.07 * Math.sin(tau * 3 * x / wm) * Math.exp(-((s / 5) ** 2));
     return b;
