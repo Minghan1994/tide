@@ -104,22 +104,14 @@ float caustic(vec2 uv) {
   float a = abs(fbm(uv + vec2(t, t * .6)) - .5), b = abs(fbm(uv * 1.4 + vec2(-t * .7, t * .4) + 3.) - .5);
   return pow(1. - min(a, b) * 2.2, 10.);
 }
-float worley(vec2 p) {
-  vec2 i = floor(p), f = fract(p); float d1 = 8., d2 = 8.;
-  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
-    vec2 g = vec2(x, y), r = g + vec2(hash(i + g), hash(i + g + 19.7)) - f;
-    float d = dot(r, r);
-    if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
-  }
-  return sqrt(d2) - sqrt(d1);
-}
-// Foam lace: strands along warped cell borders. w near 1 is solid fresh foam, near 0 thin old lace.
+// Foam: irregular vein-like filaments (ridged noise), thicker and merged when fresh, thin and patchy when old.
+float ridge(vec2 q) { return 1. - abs(fbm(q) * 2. - 1.); }
 float lace(vec2 p, float w) {
   vec2 q = p + (vec2(fbm(p * .02), fbm(p * .02 + 9.)) - .5) * 40.;
-  float s = min(worley(q * .13), worley(q * .31 + 7.) * 1.3 + .05) + (fbm(p * .06) - .5) * .35;
-  float strands = (1. - smoothstep(w * .4, w + .08, s)) * mix(smoothstep(.3, .62, fbm(p * .025 + 4.)), 1., w);
-  float blobs = smoothstep(.64 - w * .3, .78 - w * .3, fbm(q * .07 + 2.) + (fbm(p * .3) - .5) * .12);
-  return max(strands, blobs * .95);
+  float r = max(max(ridge(q * .09), ridge(q * .2 + 5.) * .97), ridge(q * .42 + 11.) * (.88 + .08 * w));
+  r += (noise(p * .9) - .5) * .09 + (noise(p * 2.1 + 3.) - .5) * .05;
+  float thr = mix(.93, .66, w);
+  return smoothstep(thr, thr + .035, r) * mix(smoothstep(.3, .6, fbm(p * .025 + 4.)), 1., w * w);
 }
 ivec2 wr(ivec2 c) { int nx = int(uN.x); return ivec2((c.x + nx) % nx, clamp(c.y, 0, int(uN.y) - 1)); }
 vec4 bil(sampler2D t, vec2 uv) {
@@ -182,12 +174,13 @@ void main() {
   vec2 m = vel * pxm * 1.4;
   vec2 st = vec2(1., .5);
   float lc = mix(lace((p - m * (ph - .5)) * st, w), lace((p + 37. - m * (fract(ph + .5) - .5)) * st, w), abs(2. * ph - 1.));
-  float crest = smoothstep(.04, .11, -grad.y + (fbm(p * vec2(.04, .15)) - .5) * .06) * smoothstep(.05, .35, s.a + cov * .3) * smoothstep(.1, .3, d);
+  float crest = smoothstep(.03, .1, -grad.y + (fbm(p * vec2(.04, .15)) - .5) * .06) * smoothstep(.05, .35, s.a + cov * .3) * smoothstep(.1, .3, d) * (.75 + .25 * fbm(p * .2));
   float edge = smoothstep(.003, .01, d) * smoothstep(.025, .01, d) * .4;
   float foam = max(max(lc * smoothstep(.03, .2, cov) * max(wm, .6) * mix(.55, 1., smoothstep(.04, .2, d)), crest), edge);
   lc = foam;
-  vec3 foamCol = mix(mix(vec3(.78, .85, .88), vec3(1.), lc * (.75 + .25 * fbm(p * .08))), vec3(.03, .05, .08), uNight);
-  col = mix(col, foamCol, pow(foam, .8) * .95);
+  float dens = max(crest, lc * (.55 + .45 * cov));
+  vec3 foamCol = mix(mix(vec3(.72, .82, .85), vec3(.98, .99, .99), dens * (.8 + .2 * fbm(p * .08))), vec3(.03, .05, .08), uNight);
+  col = mix(col, foamCol, min(1., foam * 1.1));
   float speck = smoothstep(.6, .9, noise(p * .4 + uT * .4)) * smoothstep(.5, .8, noise(p * .09 - uT * .2));
   col += uNight * cyan * (lc * lc * .6 + speck * 1.1 + .03) * smoothstep(0., 1.2, s.a);
 
