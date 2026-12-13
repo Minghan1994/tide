@@ -69,7 +69,8 @@ void main() {
 
   // Wave maker: relax the offshore rows toward two incoming swells (they beat into sets).
   float y = float(c.y) * uL, x = float(c.x) * uL;
-  float etaF = uSea + uAmp * (cos(uK1 * y - uPh1) + .45 * cos(uK2 * y + uKx * x - uPh2));
+  float bend = .4 * sin(uKx * .5 * x + .7) + .15 * sin(uKx * 1.5 * x + 2.1);
+  float etaF = uSea + uAmp * (cos(uK1 * y - uPh1 + bend) + .45 * cos(uK2 * y + uKx * x - uPh2));
   d = mix(d, max(0., etaF - b), smoothstep(uRelax, 0., float(c.y)) * min(1., uDt * 6.));
 
   vec4 sp = bil(uState, vec2(c) + .5 - u * uDt / uL);
@@ -116,7 +117,9 @@ float worley(vec2 p) {
 float lace(vec2 p, float w) {
   vec2 q = p + (vec2(fbm(p * .02), fbm(p * .02 + 9.)) - .5) * 40.;
   float s = min(worley(q * .13), worley(q * .31 + 7.) * 1.3 + .05) + (fbm(p * .06) - .5) * .35;
-  return (1. - smoothstep(w * .4, w + .08, s)) * mix(smoothstep(.3, .62, fbm(p * .025 + 4.)), 1., w);
+  float strands = (1. - smoothstep(w * .4, w + .08, s)) * mix(smoothstep(.3, .62, fbm(p * .025 + 4.)), 1., w);
+  float blobs = smoothstep(.64 - w * .3, .78 - w * .3, fbm(q * .07 + 2.) + (fbm(p * .3) - .5) * .12);
+  return max(strands, blobs * .95);
 }
 ivec2 wr(ivec2 c) { int nx = int(uN.x); return ivec2((c.x + nx) % nx, clamp(c.y, 0, int(uN.y) - 1)); }
 vec4 bil(sampler2D t, vec2 uv) {
@@ -148,7 +151,7 @@ void main() {
   vec3 sky = mix(vec3(.62, .8, .97), vec3(.06, .1, .2), uNight), cyan = vec3(.12, .72, 1.);
   float wet = exp(-dry / 10.);
   vec3 col = sand(p) * mix(1., .6, max(wet, wm));
-  col = mix(col, sky * mix(.8, .4, uNight), exp(-dry / .8) * .3 * (1. - wm));
+  col = mix(col, mix(vec3(.75, .72, .66), sky * .4, uNight), exp(-dry / .8) * .12 * (1. - wm));
 
   vec2 rg = vec2(0);
   for (int i = 0; i < 7; i++) {
@@ -157,7 +160,7 @@ void main() {
     float k = .03 * pow(1.55, fi);
     rg += dir * cos(dot(p, dir) * k - uT * (1.4 + fi * .9)) * (.07 / pow(1.25, fi));
   }
-  vec2 slope = grad * 5. + rg * smoothstep(0., .25, d);
+  vec2 slope = grad * 5. + rg * .5 * smoothstep(0., .25, d);
   vec3 N = normalize(vec3(-slope, 1.));
   float depth = d * 4.;
   vec2 off = -slope * min(d * pxm * 1.5, 120.) * .4;
@@ -169,19 +172,20 @@ void main() {
   vec3 water = bed * T + scat * (1. - T);
   float F = .02 + .98 * pow(1. - N.z, 5.);
   water = mix(water, sky * .8, F) * (1. + clamp(grad.y * 9., -.3, .3) + (fbm(p * .006 + uT * .02) - .5) * .25);
+  water += sky * .14 * clamp(-grad.y * 6. - grad.x * 2., -.5, 1.) * (1. - uNight) * smoothstep(.3, 1., d);
   vec3 Hv = normalize(normalize(vec3(-.35, -.65, .68)) + vec3(0, 0, 1));
-  water += mix(vec3(1., .96, .88), vec3(.6, .7, .9) * .3, uNight) * pow(max(dot(N, Hv), 0.), 500.) * 1.2 * smoothstep(.05, .5, d);
+  water += mix(vec3(1., .96, .88), vec3(.6, .7, .9) * .3, uNight) * pow(max(dot(N, Hv), 0.), 500.) * 1.2 * smoothstep(.05, .5, d) * uNight;
   col = mix(col, water, wm);
 
   // Foam pattern carried by the flow: two flow-map phases, each reset while the other is visible.
-  float cov = clamp(s.g, 0., 1.), w = mix(.04, .62, cov * (.4 + .6 * cov));
+  float cov = clamp(s.g, 0., 1.), w = mix(.04, .62, cov * (.4 + .6 * cov)) * mix(.3, 1., smoothstep(.04, .2, d));
   float ph = fract(uT / 1.4);
   vec2 m = vel * pxm * 1.4;
   vec2 st = vec2(1., .5);
   float lc = mix(lace((p - m * (ph - .5)) * st, w), lace((p + 37. - m * (fract(ph + .5) - .5)) * st, w), abs(2. * ph - 1.));
-  float crest = smoothstep(.9, 1.8, s.a + (fbm(p * vec2(.05, .2)) - .5) * .8) * smoothstep(.1, .3, d) * .85;
-  float edge = smoothstep(.003, .01, d) * smoothstep(.035, .012, d) * .7;
-  float foam = max(max(lc * smoothstep(.03, .2, cov) * max(wm, .6), crest), edge);
+  float crest = smoothstep(.04, .11, -grad.y + (fbm(p * vec2(.04, .15)) - .5) * .06) * smoothstep(.05, .35, s.a + cov * .3) * smoothstep(.1, .3, d);
+  float edge = smoothstep(.003, .01, d) * smoothstep(.025, .01, d) * .4;
+  float foam = max(max(lc * smoothstep(.03, .2, cov) * max(wm, .6) * mix(.55, 1., smoothstep(.04, .2, d)), crest), edge);
   lc = foam;
   vec3 foamCol = mix(mix(vec3(.78, .85, .88), vec3(1.), lc * (.75 + .25 * fbm(p * .08))), vec3(.03, .05, .08), uNight);
   col = mix(col, foamCol, pow(foam, .8) * .95);
