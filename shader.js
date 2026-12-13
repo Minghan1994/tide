@@ -162,13 +162,12 @@ void main() {
   }
   vec2 slope = grad * 5. + rg * .5 * smoothstep(0., .25, d);
   vec3 N = normalize(vec3(-slope, 1.));
-  float depth = d * 4.;
   vec2 off = -slope * min(d * pxm * 1.5, 120.) * .4;
   vec3 bed = sand(p + off) * .6;
   bed *= 1. + caustic((p + off) * .025) * .5 * smoothstep(.02, .08, d) * smoothstep(.4, .1, d) * (1. - uNight * .85);
-  vec3 T = exp(-vec3(.6, .3, .22) * depth);
-  float turb = smoothstep(1.4, .3, d) * .55 + clamp(s.g, 0., 1.) * .25;
-  vec3 scat = mix(mix(vec3(.03, .19, .21), vec3(.2, .25, .19), turb), vec3(0., .012, .035), uNight);
+  vec3 T = exp(-vec3(1.2, .8, .7) * d * 6.);
+  float turb = clamp(clamp(s.g, 0., 1.) * .6 + s.a * .2, 0., 1.) * smoothstep(1., .3, d) * .7;
+  vec3 scat = mix(mix(vec3(.03, .19, .21), vec3(.16, .22, .19), turb), vec3(0., .012, .035), uNight);
   vec3 water = bed * T + scat * (1. - T);
   float F = .02 + .98 * pow(1. - N.z, 5.);
   water = mix(water, sky * .8, F) * (1. + clamp(grad.y * 9., -.3, .3) + (fbm(p * .006 + uT * .02) - .5) * .25);

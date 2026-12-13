@@ -22,7 +22,7 @@ The waves are a real-time shallow-water simulation on the GPU, so they travel in
 - **Wave maker**: the top 12 rows are relaxed toward two swells of slightly different period, so waves come in sets.
 - **Tilt**: forward/back raises or lowers the sea level and adds a body force that piles water up the beach or pulls it out; sideways drives an along-shore current. More tilt also means bigger, shorter-period swells.
 - **Foam**: lives in the simulation state. Breaking and fast swash create it, the flow carries it (semi-Lagrangian advection) and it decays, faster once stranded on dry sand. It is drawn as a thin bright line on freshly breaking crests, followed by a domain-warped Voronoi lace stretched into cross-shore streaks moved by the local water velocity (two flow-map phases cross-faded so the pattern never stretches).
-- **Rendering** (`VIEW`): per-channel depth absorption so offshore water is opaque teal and the swash sheet clear, scattering that turns sandy-green in the surf; caustics only in the thin swash; Fresnel sky reflection and a low-sun highlight. Wet sand darkens and dries over ~10 s based on time since each cell was last wet.
+- **Rendering** (`VIEW`): per-channel depth absorption so the bed vanishes below ~0.3 m and only the swash sheet is see-through; grey-green turbidity only where the nearshore water was just stirred by breaking; caustics only in the thin swash; Fresnel sky reflection and a low-sun highlight. Wet sand darkens and dries over ~10 s based on time since each cell was last wet.
 - State textures are RGBA32F because half floats cannot hold the tiny per-step depth changes at 3 m depth; 32-bit floats are not filterable on many phones, so the shaders interpolate by hand.
 
 ## References
