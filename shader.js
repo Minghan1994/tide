@@ -176,7 +176,13 @@ void main() {
   float ph = fract(uT / 1.4);
   vec2 m = vel * pxm * 1.4;
   float lc = mix(lace(p - m * (ph - .5), w), lace(p + 37. - m * (fract(ph + .5) - .5), w), abs(2. * ph - 1.));
-  float foam = lc * smoothstep(.03, .15, cov) * max(wm, .6);
+  // Lace only where the water is very shallow; farther out, foam is a streaky whitecap riding the crest.
+  float shallow = smoothstep(.45, .12, d);
+  vec2 sq = p * vec2(.03, .14) + vec2(fbm(p * .02) * 3., uT * .25);
+  float cap = smoothstep(.5, 1.05, s.a * s.a * .3 + cov * .12 + (fbm(sq) - .5) * .8) * (1. - shallow) * wm;
+  cap *= .45 + .55 * smoothstep(.3, .7, fbm(p * vec2(.09, .3) + 11.));
+  float foam = max(lc * smoothstep(.03, .15, cov) * max(wm, .6) * mix(.12, 1., shallow), cap);
+  lc = max(lc * shallow, cap);
   vec3 foamCol = mix(mix(vec3(.78, .85, .88), vec3(1.), lc * (.75 + .25 * fbm(p * .08))), vec3(.03, .05, .08), uNight);
   col = mix(col, foamCol, pow(foam, .8) * .95);
   float speck = smoothstep(.6, .9, noise(p * .4 + uT * .4)) * smoothstep(.5, .8, noise(p * .09 - uT * .2));
