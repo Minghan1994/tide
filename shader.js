@@ -254,7 +254,7 @@ function createTide(canvas) {
   };
 
   let sim = null;
-  const L = 0.3;
+  let L = 0.3;
   const bind = (state, flux) => {
     [[0, state], [1, flux], [2, sim.bed]].forEach(([u, t]) => { gl.activeTexture(gl.TEXTURE0 + u); gl.bindTexture(gl.TEXTURE_2D, t); });
   };
@@ -270,6 +270,8 @@ function createTide(canvas) {
 
   function build(width, height) {
     const nx = 96, ny = Math.max(64, Math.round(nx * height / width));
+    // Wide screens have few rows: grow the cells so there is always ~40 m of sea for the bar and deep water.
+    L = Math.max(0.3, 40 / (0.64 * ny));
     const bed = new Float32Array(nx * ny), init = new Float32Array(nx * ny * 4);
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
       const k = j * nx + i, b = bedHeight(i, j, nx, ny), d = Math.max(0, -b);
