@@ -43,7 +43,7 @@ void main() {
   ivec2 nb[4] = ivec2[4](c + ivec2(-1, 0), c + ivec2(1, 0), c + ivec2(0, -1), c + ivec2(0, 1));
   for (int i = 0; i < 4; i++) {
     float dn = dep(nb[i]), dh = e - bed(nb[i]) - dn + dphi[i];
-    nf[i] = max(0., f[i] * .9995 + uDt * G * (dh > 0. ? d : dn) * dh);
+    nf[i] = max(0., f[i] * (1. - uDt * .01) + uDt * G * (dh > 0. ? d : dn) * dh);
   }
   if (c.y == 0) nf.z = 0.;
   if (c.y == int(uN.y) - 1) nf.w = 0.;
@@ -73,7 +73,10 @@ void main() {
   d = mix(d, max(0., etaF - b), smoothstep(uRelax, 0., float(c.y)) * min(1., uDt * 6.));
 
   vec4 sp = bil(uState, vec2(c) + .5 - u * uDt / uL);
-  float gen = breaking(c, d) * 2. + (d > .002 && d < .15 ? smoothstep(.6, 2.2, length(u)) : 0.);
+  // A steep front face moving onshore is a crest about to spill: whitewater rides on it.
+  float face = (bed(c + ivec2(0, -1)) + dep(c + ivec2(0, -1)) - bed(c + ivec2(0, 1)) - dep(c + ivec2(0, 1))) / (2. * uL);
+  float spill = smoothstep(.04, .12, face) * smoothstep(0., .4, u.y) * smoothstep(2., 1., d);
+  float gen = breaking(c, d) * 2. + spill * 3. + (d > .002 && d < .15 ? smoothstep(.6, 2.2, length(u)) : 0.);
   float foam = sp.g * exp(-uDt / (d > .004 ? 3. : .6)) + gen * uDt * .9;
   float glow = sp.a * exp(-uDt / .45) + gen * uDt * 5.;
   o = vec4(d, min(foam, 1.), d > .006 ? 0. : min(s.b + uDt, 60.), min(glow, 2.));
